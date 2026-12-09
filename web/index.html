@@ -78,6 +78,8 @@
           <div class="connection-form id-form"><label>当前舵机<select id="old-id"><option value="">选择要修改的舵机</option></select></label><label>新 ID（0～252）<input id="new-id" type="number" min="0" max="252" step="1" placeholder="输入未占用的 ID"></label></div>
           <p class="hint">机器人程序按 ID 识别舵机，请使用预期的 ID。若已有重复 ID，请只连接待修改的一台舵机。修改后恢复参数仍按新 ID 匹配，参数档案不会自动改名。</p>
           <button class="secondary full" id="make-id-plan" disabled>检查并生成修改计划</button>
+          <div class="connection-form"><label>目标波特率<select id="target-baud"><option>9600</option><option>57600</option><option>115200</option><option selected>1000000</option><option>2000000</option><option>3000000</option><option>4000000</option></select></label><button class="secondary" id="change-baud" disabled>修改波特率</button></div>
+          <p class="hint">修改波特率使用上方“当前舵机”选择，不需要填写新 ID。先按舵机当前波特率扫描并备份；修改后请用新波特率重新扫描。请托稳机构，完成后 Torque 保持关闭。</p>
           <dialog class="id-dialog" id="id-plan" aria-labelledby="id-dialog-title" aria-describedby="id-plan-description">
             <h2 id="id-dialog-title">确定修改舵机 ID？</h2>
             <p id="id-plan-description"></p>

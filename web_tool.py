@@ -168,6 +168,10 @@ class DemoBus:
                 return
         raise RuntimeError(f'Unknown register {address}')
 
+    def set_baudrate(self, baudrate):
+        """Switch the demo host rate without touching physical hardware."""
+        self.baudrate = baudrate
+
     write_and_verify = core.DxlBus.write_and_verify
 
 
@@ -242,7 +246,7 @@ class Tool:
             if self.job['status'] == 'running':
                 raise ValueError('已有操作正在执行，请等待结束。')
             if kind not in ('scan', 'backup', 'profile', 'default_profile', 'plan', 'restore',
-                            'id_plan', 'change_id', 'disconnect', 'robot'):
+                            'id_plan', 'change_id', 'change_baud', 'disconnect', 'robot'):
                 raise ValueError('未知操作。')
             self.cancel_scan.clear()
             self.job = dict(status='running', kind=kind, message=(
@@ -415,6 +419,52 @@ class Tool:
             return f'修改 ID 计划：{old_id} → {new_id}，请核对后确认。'
         finally:
             bus.close()
+
+    def do_change_baud(self, payload):
+        """Change one backed-up servo's baud rate and verify at the new rate.
+
+        Always discard the connection after a write attempt: other servos may
+        still use the original baud. Never retry or roll back an uncertain write.
+        """
+        self.require_backup()
+        sid, baud = payload.get('servo_id'), payload.get('baudrate')
+        if type(sid) is not int or sid not in self.devices or self.devices[sid][0] not in core.SUPPORTED_MODELS:
+            raise ValueError('请选择受支持的已扫描舵机。')
+        if type(baud) is not int or baud not in core.BPS_TO_BAUD_CODE:
+            raise ValueError('请选择有效的目标波特率。')
+        current = self.connection['baudrate']
+        if baud == current or payload.get('confirm') != f'BAUD {sid} {current} TO {baud}':
+            raise ValueError('请核对当前及目标波特率后重新确认。')
+        bus = self.bus()
+        attempted = False
+        try:
+            bus.open()
+            self.checked_scan(bus)
+            if bus.read_register(sid, core.ADDR_ID, 1) != sid or bus.read_register(sid, core.ADDR_BAUD_RATE, 1) != core.BPS_TO_BAUD_CODE[current]:
+                raise RuntimeError('ID 或当前波特率回读不一致，未写入。')
+            self.backup['valid'] = False
+            self.plan = None
+            bus.write_register_txonly(sid, core.ADDR_TORQUE_ENABLE, 1, 0)
+            time.sleep(core.WRITE_VERIFY_DELAY)
+            if bus.read_register(sid, core.ADDR_TORQUE_ENABLE, 1) != 0:
+                raise RuntimeError('Torque 未关闭，未修改波特率。')
+            attempted = True
+            bus.write_register_txonly(sid, core.ADDR_BAUD_RATE, 1, core.BPS_TO_BAUD_CODE[baud])
+            time.sleep(core.WRITE_VERIFY_DELAY)
+            bus.set_baudrate(baud)
+            if bus.ping(sid) != self.devices[sid][0] or bus.read_register(sid, core.ADDR_ID, 1) != sid or bus.read_register(sid, core.ADDR_BAUD_RATE, 1) != core.BPS_TO_BAUD_CODE[baud] or bus.read_register(sid, core.ADDR_TORQUE_ENABLE, 1) != 0:
+                raise RuntimeError('新波特率回读校验失败。')
+            return f'波特率修改成功：ID {sid} · {current} → {baud} bps。Torque 保持关闭，请使用新波特率重新扫描并备份。'
+        except Exception:
+            if attempted:
+                self.log(f'[WARNING] 波特率写入已尝试，请分别使用 {current} 和 {baud} 重新扫描确认；不自动重试。')
+            raise
+        finally:
+            bus.close()
+            if self.backup and not self.backup.get('valid'):
+                self.connection = None
+                self.devices = {}
+                self.plan = None
 
     def do_change_id(self, payload):
         self.require_backup()

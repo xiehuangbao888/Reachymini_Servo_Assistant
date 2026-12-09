@@ -204,6 +204,8 @@ function renderButtons() {
   const oldId = Number($('old-id').value), newId = Number($('new-id').value);
   $('make-id-plan').disabled = busy || !state.backup?.valid || $('old-id').value === '' || $('new-id').value === '' || !Number.isInteger(newId) || newId < 0 || newId > 252 || oldId === newId || state.devices.some(d => d.id === newId);
   $('change-id').disabled = busy || !activeIdPlan;
+  $('target-baud').disabled = busy;
+  $('change-baud').disabled = busy || !state.backup?.valid || $('old-id').value === '' || !state.devices.some(d => d.id === oldId && d.supported) || Number($('target-baud').value) === state.connection?.baudrate;
   document.querySelector('.upload-label').classList.toggle('disabled', busy);
   $('select-all').disabled = busy || !state.devices.some(eligible);
   $('make-plan').disabled = busy || !state.backup?.valid || !selected.size;
@@ -384,3 +386,12 @@ $('language').addEventListener('change',() => {
 });
 async function init() {translateStatic();await poll();await ports();setInterval(poll,800);}
 init();
+
+$('target-baud').addEventListener('change', renderButtons);
+$('change-baud').addEventListener('click', () => {
+  if (locked || !state?.connection || state.job.status === 'running') return;
+  const sid = Number($('old-id').value), current = state.connection.baudrate, baud = Number($('target-baud').value);
+  if (!window.confirm(`确认修改 ID ${sid} 的波特率：${current} → ${baud} bps？请托稳机构，将关闭该舵机 Torque。完成后需重新扫描及备份。`)) return;
+  selected.clear(); invalidatePlan();
+  action('change_baud', {servo_id:sid, baudrate:baud, confirm:`BAUD ${sid} ${current} TO ${baud}`});
+});
